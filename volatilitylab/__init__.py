@@ -4,6 +4,7 @@ from .data import log_returns
 from .estimators import ewma_volatility, historical_volatility
 from .garch import GarchFit, fit_garch, garch_volatility, walk_forward_garch
 from .metrics import ForecastMetrics, RiskMetrics, evaluate, evaluate_risk
+from .ml import ml_volatility
 
 __all__ = [
     "ForecastMetrics",
@@ -16,5 +17,6 @@ __all__ = [
     "garch_volatility",
     "historical_volatility",
     "log_returns",
+    "ml_volatility",
     "walk_forward_garch",
 ]

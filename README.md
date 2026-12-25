@@ -2,8 +2,9 @@
 
 A small research codebase for forecasting financial volatility and evaluating
 the forecasts without look-ahead bias. It includes three standard baselines
-(historical volatility, EWMA, and GARCH(1,1)) on a strict one-step-ahead
-evaluation setup, plus a zero-mean Gaussian VaR risk check.
+(historical volatility, EWMA, and GARCH(1,1)) plus gradient boosting and a small
+neural network on a strict one-step-ahead evaluation setup, and a zero-mean
+Gaussian VaR risk check.
 
 ## Forecast rules
 
@@ -31,6 +32,18 @@ evaluation setup, plus a zero-mean Gaussian VaR risk check.
   (21 by default), and holds them fixed inside the block. At each refit the
   residual mean and variance history are recomputed with the new parameters.
   The variance recursion still uses the realized returns before each forecast.
+- `ml_volatility` fits a model on an expanding window of all rows strictly
+  before each block, every `refit_every` observations (21 by default) from
+  `initial_window` returns (at least 163: 63 feature warm-up rows plus 100
+  training rows). Features for `t` use only returns before `t`:
+  absolute-return lags 1 to 5, historical volatility over 5, 10, 21, and 63
+  days, and EWMA volatility with decays 0.94 and 0.97. The target is
+  `log(max(|r[t]|, floor))` where `floor` is `0.01` times the training window's
+  mean absolute return, so zero returns stay finite; forecasts are mapped back with
+  `exp(prediction + (gamma + log 2) / 2)`, the Gaussian correction for
+  `E[log|Z|]`. `model="gbm"` uses histogram gradient boosting and `model="mlp"`
+  a single 16-unit hidden layer with standardized inputs and target. Random
+  seeds are fixed for reproducibility.
 - `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
   and requires strictly positive forecasts because QLIKE is undefined at zero
   variance.
@@ -74,10 +87,10 @@ print(metrics)
 ```
 
 `python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
-seed and scores historical, EWMA, GARCH(1,1), and walk-forward GARCH(1,1)
-forecasts (refit every 125 days) against the same evaluation dates, alongside
-the simulated oracle volatility, using QLIKE, MAE, and RMSE, plus the 5% VaR
-quantile loss and observed coverage.
+seed and scores historical, EWMA, GARCH(1,1), walk-forward GARCH(1,1),
+gradient boosting, and MLP forecasts (refit every 125 days) against the same
+evaluation dates, alongside the simulated oracle volatility, using QLIKE, MAE,
+and RMSE, plus the 5% VaR quantile loss and observed coverage.
 
 ## What is included
 
@@ -92,6 +105,8 @@ quantile loss and observed coverage.
   forecast using parameters fit on the first `initial_window` returns.
 - `volatilitylab.garch.walk_forward_garch`: GARCH(1,1) forecast with periodic
   refits on an expanding window.
+- `volatilitylab.ml.ml_volatility`: walk-forward gradient boosting or small MLP
+  volatility forecast from causal return features.
 - `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
   absolute returns, skipping warm-up gaps.
 - `volatilitylab.metrics.evaluate_risk`: zero-mean Gaussian VaR quantile loss,
@@ -105,12 +120,18 @@ pytest
 
 The suite checks return construction, estimator formulas against manual
 recursion, future-data isolation across cutoffs, input validation including
-index ordering, metric definitions, and the full prices-to-metrics path.
+index ordering, metric definitions, ML feature/training alignment and scale
+equivariance, and the full prices-to-metrics path.
 
 ## Limitations
 
-- Only historical, EWMA, and GARCH(1,1) baselines are included; machine-learning
-  forecasts are not implemented yet.
+- The ML models use a small hand-built feature set and estimate
+  `E[log|r[t]|]` rather than the conditional variance directly. The Gaussian
+  correction requires standardized innovations to be approximately standard
+  normal, not just symmetric, and clipping tiny absolute returns at the floor
+  can bias training targets upward when many returns are near zero. The models
+  do not include realized measures, cross-asset features, or a tuned
+  architecture, and their forecasts are not calibrated for fat tails.
 - `garch_volatility` estimates its parameters once on the first window and
   never refits, so later forecasts can go stale if the variance dynamics
   change. `walk_forward_garch` refits periodically instead, at the cost of

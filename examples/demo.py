@@ -1,4 +1,4 @@
-"""Compare historical, EWMA, and GARCH volatility forecasts on a simulated series."""
+"""Compare baseline, GARCH, and ML volatility forecasts on a simulated series."""
 
 import math
 
@@ -11,6 +11,7 @@ from volatilitylab import (
     evaluate_risk,
     garch_volatility,
     historical_volatility,
+    ml_volatility,
     walk_forward_garch,
 )
 
@@ -40,6 +41,12 @@ def main():
         "garch(1,1)": garch_volatility(returns, initial_window=500),
         "garch refit 125d": walk_forward_garch(
             returns, initial_window=500, refit_every=125
+        ),
+        "gbm refit 125d": ml_volatility(
+            returns, model="gbm", initial_window=500, refit_every=125
+        ),
+        "mlp refit 125d": ml_volatility(
+            returns, model="mlp", initial_window=500, refit_every=125
         ),
         "oracle": true_vol,
     }
