@@ -1,11 +1,16 @@
-"""Compare historical and EWMA volatility forecasts on a simulated series."""
+"""Compare historical, EWMA, and GARCH volatility forecasts on a simulated series."""
 
 import math
 
 import numpy as np
 import pandas as pd
 
-from volatilitylab import ewma_volatility, evaluate, historical_volatility
+from volatilitylab import (
+    ewma_volatility,
+    evaluate,
+    garch_volatility,
+    historical_volatility,
+)
 
 
 def simulate_garch(n=2000, *, seed=11):
@@ -30,6 +35,7 @@ def main():
         "historical 60d": historical_volatility(returns, window=60),
         "ewma 0.94": ewma_volatility(returns, decay=0.94, initial_window=30),
         "ewma 0.97": ewma_volatility(returns, decay=0.97, initial_window=30),
+        "garch(1,1)": garch_volatility(returns, initial_window=500),
         "oracle": true_vol,
     }
     forecasts = pd.DataFrame(models).dropna()

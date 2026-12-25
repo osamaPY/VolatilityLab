@@ -1,8 +1,9 @@
 # VolatilityLab
 
 A small research codebase for forecasting financial volatility and evaluating
-the forecasts without look-ahead bias. It starts with two standard baselines
-(historical volatility and EWMA) on a strict one-step-ahead evaluation setup.
+the forecasts without look-ahead bias. It includes three standard baselines
+(historical volatility, EWMA, and GARCH(1,1)) on a strict one-step-ahead
+evaluation setup.
 
 ## Forecast rules
 
@@ -18,6 +19,13 @@ the forecasts without look-ahead bias. It starts with two standard baselines
   RiskMetrics-style with a zero-mean assumption: variance is seeded from the
   mean squared return over the first `initial_window` observations, then
   updated with `var = decay * var + (1 - decay) * r**2` after each return.
+- GARCH(1,1) uses a constant mean: `mu` is the sample mean of the fit window
+  and is not jointly optimized. `omega`, `alpha`, and `beta` are fit by
+  Gaussian quasi-maximum likelihood on the first `initial_window` returns (at
+  least 100) with `alpha`, `beta > 0` and `alpha + beta < 1`. The initial
+  conditional variance is the mean squared residual over the fit window. The
+  parameters are then held fixed and each later forecast uses the recursion
+  `h[t] = omega + alpha * (r[t-1] - mu)**2 + beta * h[t-1]`.
 - `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
   and requires strictly positive forecasts because QLIKE is undefined at zero
   variance.
@@ -53,8 +61,9 @@ print(metrics)
 ```
 
 `python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
-seed and scores historical and EWMA forecasts against the same evaluation
-dates, alongside the simulated oracle volatility, using QLIKE, MAE, and RMSE.
+seed and scores historical, EWMA, and GARCH(1,1) forecasts against the same
+evaluation dates, alongside the simulated oracle volatility, using QLIKE, MAE,
+and RMSE.
 
 ## What is included
 
@@ -64,6 +73,9 @@ dates, alongside the simulated oracle volatility, using QLIKE, MAE, and RMSE.
   volatility forecast.
 - `volatilitylab.estimators.ewma_volatility`: EWMA one-step-ahead volatility
   forecast with an explicit seed window.
+- `volatilitylab.garch.fit_garch`: constant-mean GARCH(1,1) parameter fit.
+- `volatilitylab.garch.garch_volatility`: GARCH(1,1) one-step-ahead volatility
+  forecast using parameters fit on the first `initial_window` returns.
 - `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
   absolute returns, skipping warm-up gaps.
 
@@ -79,8 +91,10 @@ index ordering, metric definitions, and the full prices-to-metrics path.
 
 ## Limitations
 
-- Only historical and EWMA baselines are included; GARCH and machine-learning
+- Only historical, EWMA, and GARCH(1,1) baselines are included; machine-learning
   forecasts are not implemented yet.
+- GARCH parameters are estimated once on the first window and not refit, so
+  later forecasts can go stale if the variance dynamics change.
 - Estimators return aligned forecasts for observed dates. Forecasting a
   future date from the latest observation is not provided.
 - Returns are assumed to be daily log returns with a fixed annualization

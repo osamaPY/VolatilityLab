@@ -12,6 +12,7 @@ license = { text = "MIT" }
 dependencies = [
     "numpy>=1.24",
     "pandas>=2.1",
+    "scipy>=1.10",
 ]
 
 [project.optional-dependencies]
