@@ -1,5 +1,7 @@
 # VolatilityLab
 
+Live research report and dashboard: <https://osamapy.github.io/VolatilityLab/>
+
 A small research codebase for forecasting financial volatility and evaluating
 the forecasts without look-ahead bias. It includes three standard baselines
 (historical volatility, EWMA, and GARCH(1,1)) plus gradient boosting and a small
@@ -92,6 +94,25 @@ gradient boosting, and MLP forecasts (refit every 125 days) against the same
 evaluation dates, alongside the simulated oracle volatility, using QLIKE, MAE,
 and RMSE, plus the 5% VaR quantile loss and observed coverage.
 
+## Research report
+
+`python reports/build_report.py` regenerates the self-contained dashboard at
+`docs/index.html` (also published at
+<https://osamapy.github.io/VolatilityLab/>). It compares the same models on
+three seeded simulated series: Gaussian GARCH(1,1), a two-regime Markov
+volatility process, and GARCH(1,1) with standardized Student-t(5) shocks. The
+report covers the model math, QLIKE and VaR tables, Diebold-Mariano tests with
+Newey-West standard errors and 95% confidence intervals against walk-forward
+GARCH, forecast and cumulative loss charts, and limitations.
+
+On the fixed seed, walk-forward GARCH has the lowest mean QLIKE among the
+causal models on all three series, and gradient boosting and the MLP have
+higher mean QLIKE than walk-forward GARCH on every series (DM p < 0.05 for
+each gap). On the Student-t series, Kupiec's test rejects nominal 5%
+unconditional coverage for both ML forecasts and does not reject it for
+GARCH. These are negative results on synthetic one-step-ahead data with
+hand-built features, not a general claim about machine learning.
+
 ## What is included
 
 - `volatilitylab.data.log_returns`: validates a close-price Series or a
@@ -111,6 +132,12 @@ and RMSE, plus the 5% VaR quantile loss and observed coverage.
   absolute returns, skipping warm-up gaps.
 - `volatilitylab.metrics.evaluate_risk`: zero-mean Gaussian VaR quantile loss,
   observed coverage, exceedances, and Kupiec's unconditional coverage test.
+- `volatilitylab.metrics.qlike_loss`: per-observation QLIKE losses on the
+  scored forecast sample, using `evaluate`'s alignment rules.
+- `volatilitylab.metrics.diebold_mariano`: compares two loss Series on the same
+  index and returns mean losses, their difference, a Newey-West HAC standard
+  error (default lag `floor(4 * (n / 100) ** (2 / 9))`), the two-sided DM
+  statistic and p-value, and a 95% confidence interval for the difference.
 
 ## Tests
 
@@ -120,8 +147,9 @@ pytest
 
 The suite checks return construction, estimator formulas against manual
 recursion, future-data isolation across cutoffs, input validation including
-index ordering, metric definitions, ML feature/training alignment and scale
-equivariance, and the full prices-to-metrics path.
+index ordering, metric definitions, DM test formulas, ML feature/training
+alignment and scale equivariance, the full prices-to-metrics path, and that
+the committed dashboard matches its generator.
 
 ## Limitations
 
