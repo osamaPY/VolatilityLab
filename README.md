@@ -1,0 +1,98 @@
+# VolatilityLab
+
+A small research codebase for forecasting financial volatility and evaluating
+the forecasts without look-ahead bias. It starts with two standard baselines
+(historical volatility and EWMA) on a strict one-step-ahead evaluation setup.
+
+## Forecast rules
+
+- Every forecast for period `t` uses returns strictly before `t`, so the
+  model never sees the return it is predicting.
+- Return series must be indexed by a sorted `DatetimeIndex` with no missing
+  or duplicate timestamps. Outputs are unnamed `Series` aligned to the input.
+- Volatility is daily by default (`annualization=1`); pass `annualization=252`
+  to annualize by `sqrt(annualization)`. `evaluate` expects both inputs on the
+  same scale.
+- Historical volatility is the sample standard deviation (`ddof=1`) of the
+  trailing window, so it removes the trailing sample mean. EWMA volatility is
+  RiskMetrics-style with a zero-mean assumption: variance is seeded from the
+  mean squared return over the first `initial_window` observations, then
+  updated with `var = decay * var + (1 - decay) * r**2` after each return.
+- `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
+  and requires strictly positive forecasts because QLIKE is undefined at zero
+  variance.
+
+## Install
+
+Requires Python 3.10+.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
+
+On Linux or macOS, activate with `source .venv/bin/activate` instead.
+
+## Example
+
+```python
+import numpy as np
+import pandas as pd
+
+from volatilitylab import ewma_volatility, evaluate, log_returns
+
+index = pd.bdate_range("2024-01-01", periods=300)
+rng = np.random.default_rng(0)
+prices = pd.Series(100.0 * np.cumprod(1.0 + rng.normal(0.0, 0.01, 300)), index=index)
+returns = log_returns(prices)
+
+forecast = ewma_volatility(returns, decay=0.94)
+metrics = evaluate(returns, forecast)
+print(metrics)
+```
+
+`python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
+seed and scores historical and EWMA forecasts against the same evaluation
+dates, alongside the simulated oracle volatility, using QLIKE, MAE, and RMSE.
+
+## What is included
+
+- `volatilitylab.data.log_returns`: validates a close-price Series or a
+  DataFrame with a single `close` column and returns log returns.
+- `volatilitylab.estimators.historical_volatility`: rolling one-step-ahead
+  volatility forecast.
+- `volatilitylab.estimators.ewma_volatility`: EWMA one-step-ahead volatility
+  forecast with an explicit seed window.
+- `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
+  absolute returns, skipping warm-up gaps.
+
+## Tests
+
+```powershell
+pytest
+```
+
+The suite checks return construction, estimator formulas against manual
+recursion, future-data isolation across cutoffs, input validation including
+index ordering, metric definitions, and the full prices-to-metrics path.
+
+## Limitations
+
+- Only historical and EWMA baselines are included; GARCH and machine-learning
+  forecasts are not implemented yet.
+- Estimators return aligned forecasts for observed dates. Forecasting a
+  future date from the latest observation is not provided.
+- Returns are assumed to be daily log returns with a fixed annualization
+  factor; no intraday or multi-horizon forecasts.
+- QLIKE uses squared returns as the realized variance proxy, which is noisy
+  for daily data; realized measures such as RV are not included. MAE and RMSE
+  compare forecasts with absolute returns, whose conditional mean and median
+  are below conditional volatility under a zero-mean Gaussian, so those two
+  losses favor slight underforecasting.
+- EWMA seeds from the first window instead of a backcast, so the first
+  forecasts depend on that window.
+
+## License
+
+MIT. See `LICENSE`.
