@@ -4,7 +4,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from volatilitylab import evaluate, fit_garch, garch_volatility
+from volatilitylab import (
+    GarchFit,
+    evaluate,
+    fit_garch,
+    garch_volatility,
+    walk_forward_garch,
+)
 
 
 def _series(values):
@@ -217,3 +223,174 @@ def test_garch_volatility_rejects_non_positive_annualization(annualization):
             initial_window=100,
             annualization=annualization,
         )
+
+
+def _stub_fit(series):
+    return GarchFit(
+        mu=float(series.mean()),
+        omega=1e-5,
+        alpha=0.1,
+        beta=0.8,
+        loglik=0.0,
+        n_obs=len(series),
+    )
+
+
+def test_walk_forward_matches_single_fit():
+    returns = _simulate_garch(400, seed=1)
+
+    walk = walk_forward_garch(returns, initial_window=200, refit_every=1000)
+    fixed = garch_volatility(returns, initial_window=200)
+
+    pd.testing.assert_series_equal(walk, fixed)
+
+
+@pytest.mark.parametrize(
+    "n, initial_window, refit_every, expected",
+    [
+        (101, 100, 21, [100]),
+        (103, 100, 1, [100, 101, 102]),
+        (150, 100, None, [100, 121, 142]),
+        (300, 150, 50, [150, 200, 250]),
+        (301, 150, 50, [150, 200, 250, 300]),
+    ],
+)
+def test_walk_forward_refits_on_expanding_prefixes(
+    monkeypatch, n, initial_window, refit_every, expected
+):
+    returns = _simulate_garch(n, seed=2)
+    seen = []
+
+    def recording_fit(series):
+        seen.append(series.copy())
+        return _stub_fit(series)
+
+    monkeypatch.setattr("volatilitylab.garch.fit_garch", recording_fit)
+    if refit_every is None:
+        result = walk_forward_garch(returns, initial_window=initial_window)
+    else:
+        result = walk_forward_garch(
+            returns, initial_window=initial_window, refit_every=refit_every
+        )
+
+    assert [len(series) for series in seen] == expected
+    for series, end in zip(seen, expected):
+        pd.testing.assert_series_equal(series, returns.iloc[:end])
+    assert result.iloc[:initial_window].isna().all()
+    assert np.isfinite(result.iloc[initial_window:]).all()
+
+
+def test_walk_forward_matches_manual_refit_recursion(monkeypatch):
+    returns = _simulate_garch(500, seed=3)
+    initial_window = 200
+    refit_every = 120
+
+    def varying_fit(series):
+        n = len(series)
+        return GarchFit(
+            mu=float(series.mean()),
+            omega=n * 1e-8,
+            alpha=0.1,
+            beta=0.8,
+            loglik=0.0,
+            n_obs=n,
+        )
+
+    monkeypatch.setattr("volatilitylab.garch.fit_garch", varying_fit)
+    result = walk_forward_garch(
+        returns, initial_window=initial_window, refit_every=refit_every
+    )
+
+    assert result.iloc[:initial_window].isna().all()
+    for start in range(initial_window, len(returns), refit_every):
+        end = min(start + refit_every, len(returns))
+        fit = varying_fit(returns.iloc[:start])
+        errors = returns.to_numpy() - fit.mu
+        variance = float(np.mean(errors[:start] ** 2))
+        for t in range(1, end):
+            variance = (
+                fit.omega
+                + fit.alpha * errors[t - 1] ** 2
+                + fit.beta * variance
+            )
+            if t >= start:
+                assert result.iloc[t] == pytest.approx(math.sqrt(variance))
+
+
+@pytest.mark.parametrize("cutoff", [249, 250, 251, 260])
+def test_walk_forward_is_causal(monkeypatch, cutoff):
+    monkeypatch.setattr("volatilitylab.garch.fit_garch", _stub_fit)
+    returns = _simulate_garch(400, seed=4)
+    altered = returns.copy()
+    altered.iloc[cutoff:] *= 10.0
+
+    base = walk_forward_garch(returns, initial_window=150, refit_every=50)
+    changed = walk_forward_garch(altered, initial_window=150, refit_every=50)
+
+    pd.testing.assert_series_equal(
+        base.iloc[: cutoff + 1], changed.iloc[: cutoff + 1]
+    )
+    assert base.iloc[cutoff + 1] != pytest.approx(changed.iloc[cutoff + 1])
+
+
+def test_walk_forward_annualization(monkeypatch):
+    monkeypatch.setattr("volatilitylab.garch.fit_garch", _stub_fit)
+    returns = _simulate_garch(400, seed=5)
+
+    daily = walk_forward_garch(returns, initial_window=150, refit_every=100)
+    annual = walk_forward_garch(
+        returns, initial_window=150, refit_every=100, annualization=252
+    )
+
+    pd.testing.assert_series_equal(
+        annual.dropna(), daily.dropna() * math.sqrt(252)
+    )
+
+
+def test_walk_forward_reports_failed_refit(monkeypatch):
+    calls = []
+
+    def failing_second(series):
+        calls.append(len(series))
+        if len(calls) == 2:
+            raise RuntimeError("line search failed")
+        return _stub_fit(series)
+
+    monkeypatch.setattr("volatilitylab.garch.fit_garch", failing_second)
+    returns = _simulate_garch(300, seed=1)
+    with pytest.raises(RuntimeError, match="line search failed") as excinfo:
+        walk_forward_garch(returns, initial_window=150, refit_every=50)
+
+    assert str(returns.index[199]) in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "kwargs, error, match",
+    [
+        ({"initial_window": 99}, ValueError, "at least 100"),
+        ({"initial_window": 100.0}, TypeError, "initial_window"),
+        ({"refit_every": 21.0}, TypeError, "refit_every"),
+        ({"refit_every": 0}, ValueError, "refit_every"),
+        ({"annualization": 0}, ValueError, "annualization"),
+    ],
+)
+def test_walk_forward_rejects_invalid_parameters(kwargs, error, match):
+    with pytest.raises(error, match=match):
+        walk_forward_garch(_simulate_garch(501, seed=1), **kwargs)
+
+
+def test_walk_forward_rejects_short_series():
+    with pytest.raises(ValueError, match="initial_window"):
+        walk_forward_garch(_simulate_garch(150, seed=1), initial_window=150)
+
+
+def test_walk_forward_rejects_non_series():
+    with pytest.raises(TypeError, match="Series"):
+        walk_forward_garch(np.zeros(200))
+
+
+def test_walk_forward_rejects_non_finite_returns():
+    returns = _simulate_garch(150, seed=1)
+    returns.iloc[10] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        walk_forward_garch(returns, initial_window=100)

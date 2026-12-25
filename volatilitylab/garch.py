@@ -137,6 +137,46 @@ def fit_garch(returns: pd.Series) -> GarchFit:
     )
 
 
+def _garch_forecasts(
+    returns: pd.Series,
+    *,
+    initial_window: int,
+    refit_every: int | None,
+    annualization: int,
+) -> pd.Series:
+    values = _validate_returns(returns)
+    annualization = _integer(annualization, "annualization", 1)
+    initial_window = _integer(initial_window, "initial_window", _MIN_OBS)
+    if len(values) <= initial_window:
+        raise ValueError("need more returns than initial_window")
+
+    r = values.to_numpy()
+    out = np.full(len(r), np.nan)
+    scale = math.sqrt(annualization)
+    step = len(r) if refit_every is None else refit_every
+    for start in range(initial_window, len(r), step):
+        end = min(start + step, len(r))
+        try:
+            fit = fit_garch(values.iloc[:start])
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"GARCH fit failed for window ending at "
+                f"{values.index[start - 1]}: {exc}"
+            ) from exc
+        squared_errors = (r[:end] - fit.mu) ** 2
+        seed = float(np.mean(squared_errors[:start]))
+        variance = _variance_path(
+            squared_errors, fit.omega, fit.alpha, fit.beta, seed
+        )
+        if not np.isfinite(variance).all() or (variance <= 0).any():
+            raise ValueError(
+                "GARCH variance forecast is not positive and finite for "
+                f"window ending at {values.index[start - 1]}"
+            )
+        out[start:end] = np.sqrt(variance[start:end]) * scale
+    return pd.Series(out, index=values.index)
+
+
 def garch_volatility(
     returns: pd.Series,
     *,
@@ -150,21 +190,35 @@ def garch_volatility(
     returns strictly before it in the variance recursion. Warm-up entries are
     NaN.
     """
-    values = _validate_returns(returns)
-    annualization = _integer(annualization, "annualization", 1)
-    initial_window = _integer(initial_window, "initial_window", _MIN_OBS)
-    if len(values) <= initial_window:
-        raise ValueError("need more returns than initial_window")
-
-    fit = fit_garch(values.iloc[:initial_window])
-    errors = values.to_numpy() - fit.mu
-    squared_errors = errors**2
-    seed = float(np.mean(squared_errors[:initial_window]))
-    variance = _variance_path(
-        squared_errors, fit.omega, fit.alpha, fit.beta, seed
+    return _garch_forecasts(
+        returns,
+        initial_window=initial_window,
+        refit_every=None,
+        annualization=annualization,
     )
-    if not np.isfinite(variance).all() or (variance <= 0).any():
-        raise ValueError("GARCH variance forecast is not positive and finite")
-    variance[:initial_window] = np.nan
-    out = np.sqrt(variance) * math.sqrt(annualization)
-    return pd.Series(out, index=values.index)
+
+
+def walk_forward_garch(
+    returns: pd.Series,
+    *,
+    initial_window: int = 500,
+    refit_every: int = 21,
+    annualization: int = 1,
+) -> pd.Series:
+    """Return walk-forward GARCH(1,1) one-step-ahead volatility forecasts.
+
+    Parameters are refit on an expanding window of all returns strictly before
+    each block, every ``refit_every`` observations, starting from the first
+    ``initial_window`` returns (at least 100). At each refit the residual mean
+    and variance history are recomputed with the new parameters. Within a block
+    the parameters are held fixed and the variance recursion uses the realized
+    returns before each forecast, so no forecast sees the return it predicts.
+    Warm-up entries are NaN.
+    """
+    refit_every = _integer(refit_every, "refit_every", 1)
+    return _garch_forecasts(
+        returns,
+        initial_window=initial_window,
+        refit_every=refit_every,
+        annualization=annualization,
+    )

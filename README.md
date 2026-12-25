@@ -26,6 +26,11 @@ evaluation setup.
   conditional variance is the mean squared residual over the fit window. The
   parameters are then held fixed and each later forecast uses the recursion
   `h[t] = omega + alpha * (r[t-1] - mu)**2 + beta * h[t-1]`.
+- `walk_forward_garch` refits the GARCH(1,1) parameters on an expanding window
+  of all returns strictly before each block, every `refit_every` observations
+  (21 by default), and holds them fixed inside the block. At each refit the
+  residual mean and variance history are recomputed with the new parameters.
+  The variance recursion still uses the realized returns before each forecast.
 - `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
   and requires strictly positive forecasts because QLIKE is undefined at zero
   variance.
@@ -61,9 +66,9 @@ print(metrics)
 ```
 
 `python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
-seed and scores historical, EWMA, and GARCH(1,1) forecasts against the same
-evaluation dates, alongside the simulated oracle volatility, using QLIKE, MAE,
-and RMSE.
+seed and scores historical, EWMA, GARCH(1,1), and walk-forward GARCH(1,1)
+forecasts (refit every 125 days) against the same evaluation dates, alongside
+the simulated oracle volatility, using QLIKE, MAE, and RMSE.
 
 ## What is included
 
@@ -76,6 +81,8 @@ and RMSE.
 - `volatilitylab.garch.fit_garch`: constant-mean GARCH(1,1) parameter fit.
 - `volatilitylab.garch.garch_volatility`: GARCH(1,1) one-step-ahead volatility
   forecast using parameters fit on the first `initial_window` returns.
+- `volatilitylab.garch.walk_forward_garch`: GARCH(1,1) forecast with periodic
+  refits on an expanding window.
 - `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
   absolute returns, skipping warm-up gaps.
 
@@ -93,8 +100,10 @@ index ordering, metric definitions, and the full prices-to-metrics path.
 
 - Only historical, EWMA, and GARCH(1,1) baselines are included; machine-learning
   forecasts are not implemented yet.
-- GARCH parameters are estimated once on the first window and not refit, so
-  later forecasts can go stale if the variance dynamics change.
+- `garch_volatility` estimates its parameters once on the first window and
+  never refits, so later forecasts can go stale if the variance dynamics
+  change. `walk_forward_garch` refits periodically instead, at the cost of
+  repeated optimizer runs on an expanding history.
 - Estimators return aligned forecasts for observed dates. Forecasting a
   future date from the latest observation is not provided.
 - Returns are assumed to be daily log returns with a fixed annualization

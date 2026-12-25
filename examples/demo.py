@@ -10,6 +10,7 @@ from volatilitylab import (
     evaluate,
     garch_volatility,
     historical_volatility,
+    walk_forward_garch,
 )
 
 
@@ -36,6 +37,9 @@ def main():
         "ewma 0.94": ewma_volatility(returns, decay=0.94, initial_window=30),
         "ewma 0.97": ewma_volatility(returns, decay=0.97, initial_window=30),
         "garch(1,1)": garch_volatility(returns, initial_window=500),
+        "garch refit 125d": walk_forward_garch(
+            returns, initial_window=500, refit_every=125
+        ),
         "oracle": true_vol,
     }
     forecasts = pd.DataFrame(models).dropna()
