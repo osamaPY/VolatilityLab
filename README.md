@@ -3,7 +3,7 @@
 A small research codebase for forecasting financial volatility and evaluating
 the forecasts without look-ahead bias. It includes three standard baselines
 (historical volatility, EWMA, and GARCH(1,1)) on a strict one-step-ahead
-evaluation setup.
+evaluation setup, plus a zero-mean Gaussian VaR risk check.
 
 ## Forecast rules
 
@@ -34,6 +34,14 @@ evaluation setup.
 - `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
   and requires strictly positive forecasts because QLIKE is undefined at zero
   variance.
+- `evaluate_risk` evaluates the zero-mean Gaussian lower-tail return quantile
+  `norm.ppf(quantile) * volatility`. `quantile` is a lower-tail probability in
+  `(0, 0.5)` (0.05 by default, i.e. 5% VaR), a breach is a return strictly
+  below the threshold, and expected coverage is `1 - quantile`. It reports the
+  mean pinball (quantile) loss, breach count, observed coverage, and Kupiec's
+  asymptotic unconditional coverage likelihood-ratio test (chi-square, one
+  degree of freedom). It shares `evaluate`'s input validation and warm-up
+  handling.
 
 ## Install
 
@@ -68,7 +76,8 @@ print(metrics)
 `python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
 seed and scores historical, EWMA, GARCH(1,1), and walk-forward GARCH(1,1)
 forecasts (refit every 125 days) against the same evaluation dates, alongside
-the simulated oracle volatility, using QLIKE, MAE, and RMSE.
+the simulated oracle volatility, using QLIKE, MAE, and RMSE, plus the 5% VaR
+quantile loss and observed coverage.
 
 ## What is included
 
@@ -85,6 +94,8 @@ the simulated oracle volatility, using QLIKE, MAE, and RMSE.
   refits on an expanding window.
 - `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
   absolute returns, skipping warm-up gaps.
+- `volatilitylab.metrics.evaluate_risk`: zero-mean Gaussian VaR quantile loss,
+  observed coverage, exceedances, and Kupiec's unconditional coverage test.
 
 ## Tests
 
@@ -113,6 +124,10 @@ index ordering, metric definitions, and the full prices-to-metrics path.
   compare forecasts with absolute returns, whose conditional mean and median
   are below conditional volatility under a zero-mean Gaussian, so those two
   losses favor slight underforecasting.
+- The VaR forecast assumes a zero mean and Gaussian tails, so it ignores drift
+  and fat tails. Kupiec's p-value is asymptotic and unreliable when the
+  expected number of breaches is small; it only checks breach frequency, not
+  whether breaches cluster.
 - EWMA seeds from the first window instead of a backcast, so the first
   forecasts depend on that window.
 

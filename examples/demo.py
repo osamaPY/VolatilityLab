@@ -8,6 +8,7 @@ import pandas as pd
 from volatilitylab import (
     ewma_volatility,
     evaluate,
+    evaluate_risk,
     garch_volatility,
     historical_volatility,
     walk_forward_garch,
@@ -48,10 +49,17 @@ def main():
         f"simulated GARCH(1,1): {len(returns)} days, "
         f"all models scored on the same {len(forecasts)} days (daily scale)"
     )
-    print(f"{'model':<18}{'QLIKE':>10}{'MAE':>10}{'RMSE':>10}")
+    print(
+        f"{'model':<18}{'QLIKE':>10}{'MAE':>10}{'RMSE':>10}"
+        f"{'QLoss5%':>10}{'Coverage':>10}"
+    )
     for name, forecast in forecasts.items():
         m = evaluate(actual, forecast)
-        print(f"{name:<18}{m.qlike:>10.3f}{m.mae:>10.4f}{m.rmse:>10.4f}")
+        risk = evaluate_risk(actual, forecast, quantile=0.05)
+        print(
+            f"{name:<18}{m.qlike:>10.3f}{m.mae:>10.4f}{m.rmse:>10.4f}"
+            f"{risk.quantile_loss:>10.4f}{risk.observed_coverage:>10.1%}"
+        )
 
 
 if __name__ == "__main__":
