@@ -156,8 +156,9 @@ pytest
 The suite checks return construction, estimator formulas against manual
 recursion, future-data isolation across cutoffs, input validation including
 index ordering, metric definitions, DM test formulas, ML feature/training
-alignment and scale equivariance, the full prices-to-metrics path, and that
-the committed dashboard matches its generator.
+alignment and scale equivariance, the full prices-to-metrics path, and the
+report generator and committed dashboard structure. Exact numbers in the
+dashboard can vary slightly with the installed scikit-learn version.
 
 ## Limitations
 
