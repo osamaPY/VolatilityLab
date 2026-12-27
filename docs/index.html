@@ -7,81 +7,61 @@
 <style>
 :root {
   color-scheme: light;
-  --ink: #1f2328;
-  --muted: #5c6570;
-  --line: #d9dee3;
-  --soft: #f4f6f8;
-  --accent: #1f6f8b;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: #fbfcfd;
-  color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.55;
+  background: #ffffff;
+  color: #111111;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
 }
-main { max-width: 900px; margin: 0 auto; padding: 40px 22px 64px; }
-.eyebrow {
-  margin: 0 0 6px;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-h1 { margin: 0 0 12px; font-size: 30px; line-height: 1.2; }
-h2 { margin: 36px 0 10px; font-size: 21px; }
-h3 { margin: 24px 0 8px; font-size: 16px; }
-.lead { max-width: 72ch; margin: 0; color: var(--muted); font-size: 17px; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 20px 56px; }
+h1 { margin: 0 0 12px; font-size: 26px; line-height: 1.25; }
+h2 { margin: 32px 0 8px; font-size: 19px; }
+h3 { margin: 22px 0 6px; font-size: 16px; }
 p { max-width: 76ch; }
-.caption { color: var(--muted); font-size: 13px; }
+.caption { color: #555555; font-size: 13px; }
 code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--soft);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.92em;
 }
 .formula-block {
   margin: 10px 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--soft);
+  padding: 8px 10px;
+  background: #f4f4f4;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
   white-space: pre-wrap;
 }
-.table-wrap { overflow-x: auto; margin: 14px 0; }
+.table-wrap { overflow-x: auto; margin: 12px 0; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  border-bottom: 1px solid #d0d0d0;
   text-align: right;
   white-space: nowrap;
 }
 th:first-child, td:first-child { text-align: left; }
-thead th { color: var(--muted); font-weight: 600; }
+thead th { font-weight: 600; }
 tbody th { font-weight: 600; }
-.chart { overflow-x: auto; margin: 18px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.chart { overflow-x: auto; margin: 14px 0 6px; }
 .chart svg { display: block; width: 100%; min-width: 620px; height: auto; }
-.axis-label { fill: var(--muted); font-size: 11px; font-family: inherit; }
-.legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
-.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
-.note { padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--soft); color: var(--muted); font-size: 14px; }
-footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.axis-label { fill: #555555; font-size: 11px; font-family: inherit; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid #d0d0d0; font-size: 13px; }
 @media (max-width: 560px) {
-  main { padding-top: 24px; }
-  h1 { font-size: 25px; }
+  main { padding-top: 20px; }
+  h1 { font-size: 22px; }
 }
 </style>
 </head>
 <body>
 <main>
 <header>
-<p class="eyebrow">VolatilityLab</p>
 <h1>Statistical baselines vs gradient boosting and an MLP for daily volatility</h1>
-<p class="lead">A reproducible comparison of historical volatility, EWMA,
+<p>A reproducible comparison of historical volatility, EWMA,
 GARCH(1,1), histogram gradient boosting, and a small neural network on three
 seeded simulated return series, with QLIKE, VaR coverage, and Diebold-Mariano
 tests with 95% confidence intervals.</p>
@@ -99,7 +79,7 @@ conditional volatility; on the regime series it includes that day's latent
 state transition, so it is a privileged benchmark rather than a causal
 forecast. Every model is scored on the same 1500 days
 (2016-12-01 to 2022-08-31) after the longest warm-up.</p>
-<p class="note">These are synthetic series for checking the methods and the
+<p>These are synthetic series for checking the methods and the
 evaluation code. They are not evidence about real markets.</p>
 </section>
 
