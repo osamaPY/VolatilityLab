@@ -22,30 +22,22 @@ Gaussian VaR risk check.
   RiskMetrics-style with a zero-mean assumption: variance is seeded from the
   mean squared return over the first `initial_window` observations, then
   updated with `var = decay * var + (1 - decay) * r**2` after each return.
-- GARCH(1,1) uses a constant mean: `mu` is the sample mean of the fit window
-  and is not jointly optimized. `omega`, `alpha`, and `beta` are fit by
-  Gaussian quasi-maximum likelihood on the first `initial_window` returns (at
-  least 100) with `alpha`, `beta > 0` and `alpha + beta < 1`. The initial
-  conditional variance is the mean squared residual over the fit window. The
-  parameters are then held fixed and each later forecast uses the recursion
+- GARCH(1,1) has a constant mean `mu` (the fit-window sample mean, not jointly
+  optimized) and parameters `omega`, `alpha`, `beta`, fit by Gaussian
+  quasi-maximum likelihood on the first `initial_window` returns (at least
+  100, `alpha, beta > 0`, `alpha + beta < 1`). Forecasts use
   `h[t] = omega + alpha * (r[t-1] - mu)**2 + beta * h[t-1]`.
-- `walk_forward_garch` refits the GARCH(1,1) parameters on an expanding window
-  of all returns strictly before each block, every `refit_every` observations
-  (21 by default), and holds them fixed inside the block. At each refit the
-  residual mean and variance history are recomputed with the new parameters.
-  The variance recursion still uses the realized returns before each forecast.
-- `ml_volatility` fits a model on an expanding window of all rows strictly
-  before each block, every `refit_every` observations (21 by default) from
-  `initial_window` returns (at least 163: 63 feature warm-up rows plus 100
-  training rows). Features for `t` use only returns before `t`:
+  `walk_forward_garch` refits the parameters on an expanding window of returns
+  strictly before each block, every `refit_every` observations (21 by
+  default), and recomputes the mean and variance history at each refit.
+- `ml_volatility` refits a gradient boosting (`"gbm"`) or small MLP (`"mlp"`)
+  model on an expanding window from `initial_window` returns (at least 163),
+  every `refit_every` observations (21 by default). Features are causal
   absolute-return lags 1 to 5, historical volatility over 5, 10, 21, and 63
   days, and EWMA volatility with decays 0.94 and 0.97. The target is
-  `log(max(|r[t]|, floor))` where `floor` is `0.01` times the training window's
-  mean absolute return, so zero returns stay finite; forecasts are mapped back with
-  `exp(prediction + (gamma + log 2) / 2)`, the Gaussian correction for
-  `E[log|Z|]`. `model="gbm"` uses histogram gradient boosting and `model="mlp"`
-  a single 16-unit hidden layer with standardized inputs and target. Random
-  seeds are fixed for reproducibility.
+  `log(max(|r[t]|, floor))`, with `floor` at 1% of the mean training absolute
+  return, mapped back with the Gaussian `E[log|Z|]` correction. Random seeds
+  are fixed.
 - `evaluate` skips leading warm-up NaNs, rejects gaps after the first forecast,
   and requires strictly positive forecasts because QLIKE is undefined at zero
   variance.
@@ -123,29 +115,16 @@ hand-built features, not a general claim about machine learning.
 
 ## What is included
 
-- `volatilitylab.data.log_returns`: validates a close-price Series or a
-  DataFrame with a single `close` column and returns log returns.
-- `volatilitylab.estimators.historical_volatility`: rolling one-step-ahead
-  volatility forecast.
-- `volatilitylab.estimators.ewma_volatility`: EWMA one-step-ahead volatility
-  forecast with an explicit seed window.
-- `volatilitylab.garch.fit_garch`: constant-mean GARCH(1,1) parameter fit.
-- `volatilitylab.garch.garch_volatility`: GARCH(1,1) one-step-ahead volatility
-  forecast using parameters fit on the first `initial_window` returns.
-- `volatilitylab.garch.walk_forward_garch`: GARCH(1,1) forecast with periodic
-  refits on an expanding window.
-- `volatilitylab.ml.ml_volatility`: walk-forward gradient boosting or small MLP
-  volatility forecast from causal return features.
-- `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, and RMSE against
-  absolute returns, skipping warm-up gaps.
-- `volatilitylab.metrics.evaluate_risk`: zero-mean Gaussian VaR quantile loss,
-  observed coverage, exceedances, and Kupiec's unconditional coverage test.
-- `volatilitylab.metrics.qlike_loss`: per-observation QLIKE losses on the
-  scored forecast sample, using `evaluate`'s alignment rules.
-- `volatilitylab.metrics.diebold_mariano`: compares two loss Series on the same
-  index and returns mean losses, their difference, a Newey-West HAC standard
-  error (default lag `floor(4 * (n / 100) ** (2 / 9))`), the two-sided DM
-  statistic and p-value, and a 95% confidence interval for the difference.
+- `volatilitylab.data.log_returns`: close-price validation and log returns.
+- `volatilitylab.estimators`: `historical_volatility`, `ewma_volatility`.
+- `volatilitylab.garch`: `fit_garch`, `garch_volatility`, `walk_forward_garch`.
+- `volatilitylab.ml.ml_volatility`: walk-forward GBM or MLP forecast.
+- `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, RMSE.
+- `volatilitylab.metrics.evaluate_risk`: Gaussian VaR quantile loss,
+  coverage, and Kupiec's test.
+- `volatilitylab.metrics.qlike_loss`: per-observation QLIKE losses.
+- `volatilitylab.metrics.diebold_mariano`: Newey-West HAC comparison of two
+  loss series.
 
 ## Tests
 
