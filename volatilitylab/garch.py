@@ -198,6 +198,45 @@ def garch_volatility(
     )
 
 
+def garch_volatility_next(
+    returns: pd.Series,
+    *,
+    initial_window: int = 500,
+    annualization: int = 1,
+) -> float:
+    """Forecast volatility for the period after the last return.
+
+    Fits GARCH(1,1) on the first ``initial_window`` returns (at least 100),
+    like ``garch_volatility``, and filters every return before the forecast.
+    """
+    values = _validate_returns(returns)
+    annualization = _integer(annualization, "annualization", 1)
+    initial_window = _integer(initial_window, "initial_window", _MIN_OBS)
+    if len(values) < initial_window:
+        raise ValueError("need at least initial_window returns")
+    try:
+        fit = fit_garch(values.iloc[:initial_window])
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"GARCH fit failed for window ending at "
+            f"{values.index[initial_window - 1]}: {exc}"
+        ) from exc
+    squared_errors = (values.to_numpy() - fit.mu) ** 2
+    seed = float(np.mean(squared_errors[:initial_window]))
+    variance = _variance_path(
+        squared_errors, fit.omega, fit.alpha, fit.beta, seed
+    )
+    next_variance = (
+        fit.omega + fit.alpha * squared_errors[-1] + fit.beta * variance[-1]
+    )
+    if not math.isfinite(next_variance) or next_variance <= 0.0:
+        raise ValueError(
+            "GARCH variance forecast is not positive and finite for "
+            f"window ending at {values.index[initial_window - 1]}"
+        )
+    return math.sqrt(next_variance) * math.sqrt(annualization)
+
+
 def walk_forward_garch(
     returns: pd.Series,
     *,
