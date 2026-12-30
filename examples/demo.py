@@ -7,10 +7,13 @@ import pandas as pd
 
 from volatilitylab import (
     ewma_volatility,
+    ewma_volatility_next,
     evaluate,
     evaluate_risk,
     garch_volatility,
+    garch_volatility_next,
     historical_volatility,
+    historical_volatility_next,
     ml_volatility,
     walk_forward_garch,
 )
@@ -67,6 +70,14 @@ def main():
             f"{name:<18}{m.qlike:>10.3f}{m.mae:>10.4f}{m.rmse:>10.4f}"
             f"{risk.quantile_loss:>10.4f}{risk.observed_coverage:>10.1%}"
         )
+    next_forecasts = {
+        "historical 20d": historical_volatility_next(returns, window=20),
+        "ewma 0.94": ewma_volatility_next(returns, decay=0.94, initial_window=30),
+        "garch(1,1)": garch_volatility_next(returns, initial_window=500),
+    }
+    print("next-day volatility forecast:")
+    for name, value in next_forecasts.items():
+        print(f"  {name:<18}{value:.4f}")
 
 
 if __name__ == "__main__":

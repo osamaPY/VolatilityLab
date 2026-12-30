@@ -49,6 +49,11 @@ Gaussian VaR risk check.
   asymptotic unconditional coverage likelihood-ratio test (chi-square, one
   degree of freedom). It shares `evaluate`'s input validation and warm-up
   handling.
+- `historical_volatility_next`, `ewma_volatility_next`, and
+  `garch_volatility_next` return one float forecast for the period after the
+  last return, following the same rules as their aligned versions. They need
+  at least one full window of returns (`window`, `initial_window`, with at
+  least 100 returns for GARCH) and do not refit.
 
 ## Install
 
@@ -57,7 +62,7 @@ Requires Python 3.10+.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "volatilitylab @ git+https://github.com/osamaPY/VolatilityLab.git@v0.2.0"
+pip install "volatilitylab @ git+https://github.com/osamaPY/VolatilityLab.git@v0.3.0"
 ```
 
 For development, work in a virtual environment:
@@ -76,7 +81,7 @@ On Linux or macOS, activate with `source .venv/bin/activate` instead.
 import numpy as np
 import pandas as pd
 
-from volatilitylab import ewma_volatility, evaluate, log_returns
+from volatilitylab import ewma_volatility, ewma_volatility_next, evaluate, log_returns
 
 index = pd.bdate_range("2024-01-01", periods=300)
 rng = np.random.default_rng(0)
@@ -86,6 +91,7 @@ returns = log_returns(prices)
 forecast = ewma_volatility(returns, decay=0.94)
 metrics = evaluate(returns, forecast)
 print(metrics)
+print(ewma_volatility_next(returns, decay=0.94))
 ```
 
 `python examples/demo.py` simulates a GARCH(1,1) return series with a fixed
@@ -119,8 +125,10 @@ hand-built features, not a general claim about machine learning.
 ## What is included
 
 - `volatilitylab.data.log_returns`: close-price validation and log returns.
-- `volatilitylab.estimators`: `historical_volatility`, `ewma_volatility`.
-- `volatilitylab.garch`: `fit_garch`, `garch_volatility`, `walk_forward_garch`.
+- `volatilitylab.estimators`: `historical_volatility`,
+  `historical_volatility_next`, `ewma_volatility`, `ewma_volatility_next`.
+- `volatilitylab.garch`: `fit_garch`, `garch_volatility`,
+  `garch_volatility_next`, `walk_forward_garch`.
 - `volatilitylab.ml.ml_volatility`: walk-forward GBM or MLP forecast.
 - `volatilitylab.metrics.evaluate`: QLIKE (on variance), MAE, RMSE.
 - `volatilitylab.metrics.evaluate_risk`: Gaussian VaR quantile loss,
@@ -136,11 +144,12 @@ pytest
 ```
 
 The suite checks return construction, estimator formulas against manual
-recursion, future-data isolation across cutoffs, input validation including
-index ordering, metric definitions, DM test formulas, ML feature/training
-alignment and scale equivariance, the full prices-to-metrics path, and the
-report generator and committed dashboard structure. Exact numbers in the
-dashboard can vary slightly with the installed scikit-learn version.
+recursion, next-period forecasts against appended-series parity, future-data
+isolation across cutoffs, input validation including index ordering, metric
+definitions, DM test formulas, ML feature/training alignment and scale
+equivariance, the full prices-to-metrics path, and the report generator and
+committed dashboard structure. Exact numbers in the dashboard can vary
+slightly with the installed scikit-learn version.
 
 ## Limitations
 
@@ -155,8 +164,10 @@ dashboard can vary slightly with the installed scikit-learn version.
   never refits, so later forecasts can go stale if the variance dynamics
   change. `walk_forward_garch` refits periodically instead, at the cost of
   repeated optimizer runs on an expanding history.
-- Estimators return aligned forecasts for observed dates. Forecasting a
-  future date from the latest observation is not provided.
+- Estimators return aligned forecasts for observed dates, and the three
+  baselines also provide a next-period forecast (`*_next`). Multi-step
+  forecasts, forecasts for walk-forward GARCH or the ML models from the latest
+  returns, and date-labelled future forecasts are not provided.
 - Returns are assumed to be daily log returns with a fixed annualization
   factor; no intraday or multi-horizon forecasts.
 - QLIKE uses squared returns as the realized variance proxy, which is noisy
