@@ -57,7 +57,7 @@ Requires Python 3.10+.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "volatilitylab @ git+https://github.com/osamaPY/VolatilityLab.git@v0.1.0"
+pip install "volatilitylab @ git+https://github.com/osamaPY/VolatilityLab.git@v0.2.0"
 ```
 
 For development, work in a virtual environment:
@@ -103,7 +103,10 @@ three seeded simulated series: Gaussian GARCH(1,1), a two-regime Markov
 volatility process, and GARCH(1,1) with standardized Student-t(5) shocks. The
 report covers the model math, QLIKE and VaR tables, Diebold-Mariano tests with
 Newey-West standard errors and 95% confidence intervals against walk-forward
-GARCH, forecast and cumulative loss charts, and limitations.
+GARCH, forecast and cumulative loss charts, and limitations. Hovering over a
+chart shows a vertical guide, the date, and each model's value at the nearest
+observation; with a chart focused, the left and right arrow keys step one
+observation at a time.
 
 On the fixed seed, walk-forward GARCH has the lowest mean QLIKE among the
 causal models on all three series, and gradient boosting and the MLP have

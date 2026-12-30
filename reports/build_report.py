@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import html
+import json
 import math
 from pathlib import Path
 
@@ -265,15 +266,19 @@ def _fmt_diff(value: float) -> str:
 
 
 def _line_chart(
+    chart_id: str,
     series: Sequence[tuple[str, pd.Series]],
     colors: Sequence[str],
     *,
     aria_label: str,
     value_format: Callable[[float], str],
     zero_line: bool = False,
-) -> str:
+) -> tuple[str, dict]:
     if len(series) != len(colors):
         raise ValueError("every chart series needs a color")
+    index = series[0][1].index
+    if any(not values.index.equals(index) for _, values in series):
+        raise ValueError("chart series must share an index")
     width, height = 760, 320
     left, right, top, bottom = 62, 18, 16, 34
     plot_width = width - left - right
@@ -339,7 +344,36 @@ def _line_chart(
             'stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
         )
     parts.append("</svg>")
-    return "\n".join(parts)
+    epoch = pd.Timestamp("1970-01-01")
+    days = [int((timestamp - epoch).days) for timestamp in index]
+    chart = {
+        "id": chart_id,
+        "width": width,
+        "left": left,
+        "top": top,
+        "plotWidth": plot_width,
+        "plotHeight": plot_height,
+        "startDay": days[0],
+        "spanDays": span_days,
+        "names": [name for name, _ in series],
+        "colors": list(colors),
+        "days": days,
+        "values": [
+            [value_format(float(value)) for value in values.to_numpy()]
+            for _, values in series
+        ],
+    }
+    return "\n".join(parts), chart
+
+
+def _chart_block(chart_id: str, svg: str) -> str:
+    return (
+        f'<div class="chart" id="{chart_id}" tabindex="0">\n'
+        f"{svg}\n"
+        '<p class="readout" aria-live="polite">'
+        "Hover over the chart or use the arrow keys.</p>\n"
+        "</div>"
+    )
 
 
 def _legend(series: Sequence[tuple[str, pd.Series]], colors: Sequence[str]) -> str:
@@ -398,21 +432,26 @@ def _dm_table(experiment: Experiment) -> str:
     )
 
 
-def _forecast_chart(experiment: Experiment) -> tuple[str, str]:
+def _forecast_chart(
+    experiment: Experiment, chart_id: str
+) -> tuple[str, str, dict]:
     names = (ORACLE, BENCHMARK, "ewma 0.94", GBM_NAME)
     series = [
         (name, experiment.scores[name].forecast) for name in names
     ]
-    chart = _line_chart(
+    svg, data = _line_chart(
+        chart_id,
         series,
         CHART_COLORS,
         aria_label=f"{experiment.simulation.title} volatility",
         value_format=_fmt_vol,
     )
-    return chart, _legend(series, CHART_COLORS)
+    return _chart_block(chart_id, svg), _legend(series, CHART_COLORS), data
 
 
-def _cumulative_chart(experiment: Experiment) -> tuple[str, str]:
+def _cumulative_chart(
+    experiment: Experiment, chart_id: str
+) -> tuple[str, str, dict]:
     benchmark = experiment.scores[BENCHMARK].loss
     names = ("ewma 0.94", GBM_NAME, MLP_NAME)
     series = [
@@ -422,20 +461,30 @@ def _cumulative_chart(experiment: Experiment) -> tuple[str, str]:
         )
         for name in names
     ]
-    chart = _line_chart(
+    svg, data = _line_chart(
+        chart_id,
         series,
         CUMULATIVE_COLORS,
         aria_label=f"{experiment.simulation.title} cumulative QLIKE difference",
         value_format=lambda value: f"{value:+.0f}",
         zero_line=True,
     )
-    return chart, _legend(series, CUMULATIVE_COLORS)
+    return _chart_block(chart_id, svg), _legend(series, CUMULATIVE_COLORS), data
 
 
-def _experiment_section(experiment: Experiment) -> str:
+def _experiment_section(
+    experiment: Experiment,
+    chart_ids: tuple[str, str],
+    chart_data: list[dict],
+) -> str:
     simulation = experiment.simulation
-    forecast_svg, forecast_legend = _forecast_chart(experiment)
-    cumulative_svg, cumulative_legend = _cumulative_chart(experiment)
+    forecast_chart, forecast_legend, forecast_data = _forecast_chart(
+        experiment, chart_ids[0]
+    )
+    cumulative_chart, cumulative_legend, cumulative_data = _cumulative_chart(
+        experiment, chart_ids[1]
+    )
+    chart_data.extend((forecast_data, cumulative_data))
     return f"""
 <section>
 <h2>{html.escape(simulation.title)}</h2>
@@ -446,9 +495,7 @@ covers {experiment.n_obs} days from {_fmt_date(experiment.start)} to
 <p>QLIKE and MAE/RMSE are on the daily scale. The VaR columns use a zero-mean
 Gaussian 5% lower-tail threshold; Kupiec's p-value tests whether the breach
 count matches the nominal 5% rate.</p>
-<div class="chart">
-{forecast_svg}
-</div>
+{forecast_chart}
 {forecast_legend}
 <p class="caption">Daily volatility forecasts and the simulated true
 volatility.</p>
@@ -457,9 +504,7 @@ volatility.</p>
 <p>Difference is model loss minus {html.escape(BENCHMARK)} loss, so negative
 values favor the model. The interval is a 95% normal interval using the
 Newey-West HAC standard error; the DM p-value is two-sided.</p>
-<div class="chart">
-{cumulative_svg}
-</div>
+{cumulative_chart}
 {cumulative_legend}
 <p class="caption">Cumulative QLIKE loss difference against walk-forward GARCH.
 A rising line means the model is accumulating more loss than the benchmark.</p>
@@ -508,8 +553,10 @@ th:first-child, td:first-child { text-align: left; }
 thead th { font-weight: 600; }
 tbody th { font-weight: 600; }
 .chart { overflow-x: auto; margin: 14px 0 6px; }
+.chart:focus-visible { outline: 2px solid #555555; outline-offset: 2px; }
 .chart svg { display: block; width: 100%; min-width: 620px; height: auto; }
 .axis-label { fill: #555555; font-size: 11px; font-family: inherit; }
+.readout { min-height: 1.5em; margin: 4px 0 0; font-size: 13px; color: #555555; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
 .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
 footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid #d0d0d0; font-size: 13px; }
@@ -517,6 +564,82 @@ footer { margin-top: 36px; padding-top: 12px; border-top: 1px solid #d0d0d0; fon
   main { padding-top: 20px; }
   h1 { font-size: 22px; }
 }
+"""
+
+
+REPORT_JS = """
+(function () {
+  "use strict";
+  var holder = document.getElementById("chart-data");
+  if (!holder) return;
+  var charts = JSON.parse(holder.textContent);
+  var hint = "Hover over the chart or use the arrow keys.";
+  function dayString(day) {
+    return new Date(day * 86400000).toISOString().slice(0, 10);
+  }
+  function nearestIndex(chart, day) {
+    var lo = 0;
+    var hi = chart.days.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (chart.days[mid] < day) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && day - chart.days[lo - 1] <= chart.days[lo] - day) return lo - 1;
+    return lo;
+  }
+  charts.forEach(function (chart) {
+    var block = document.getElementById(chart.id);
+    if (!block) return;
+    var svg = block.querySelector("svg");
+    var readout = block.querySelector(".readout");
+    var index = -1;
+    var crosshair = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    crosshair.setAttribute("y1", chart.top);
+    crosshair.setAttribute("y2", chart.top + chart.plotHeight);
+    crosshair.setAttribute("stroke", "#8a949e");
+    crosshair.setAttribute("stroke-width", "1");
+    crosshair.setAttribute("stroke-dasharray", "3 3");
+    crosshair.setAttribute("pointer-events", "none");
+    crosshair.setAttribute("visibility", "hidden");
+    svg.appendChild(crosshair);
+    function xFor(day) {
+      return chart.left + (day - chart.startDay) / chart.spanDays * chart.plotWidth;
+    }
+    function show(i) {
+      if (i < 0 || i >= chart.days.length) return;
+      index = i;
+      var x = xFor(chart.days[i]).toFixed(1);
+      crosshair.setAttribute("x1", x);
+      crosshair.setAttribute("x2", x);
+      crosshair.setAttribute("visibility", "visible");
+      var parts = chart.names.map(function (name, s) {
+        return name + ": " + chart.values[s][i];
+      });
+      readout.textContent = dayString(chart.days[i]) + "  " + parts.join("  ");
+    }
+    svg.addEventListener("pointermove", function (event) {
+      var rect = svg.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      var x = (event.clientX - rect.left) / rect.width * chart.width;
+      if (x < chart.left || x > chart.left + chart.plotWidth) return;
+      var day = chart.startDay + (x - chart.left) / chart.plotWidth * chart.spanDays;
+      show(nearestIndex(chart, day));
+    });
+    svg.addEventListener("pointerleave", function () {
+      index = -1;
+      crosshair.setAttribute("visibility", "hidden");
+      readout.textContent = hint;
+    });
+    block.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      var next = index < 0 ? chart.days.length - 1 : index;
+      next += event.key === "ArrowRight" ? 1 : -1;
+      show(Math.max(0, Math.min(chart.days.length - 1, next)));
+    });
+  });
+})();
 """
 
 
@@ -620,10 +743,18 @@ the zero-mean Gaussian assumption is not tested here against skew or drift.</p>
 
 
 def build_report(output_path: Path) -> None:
-    experiments = [run_simulation(sim) for sim in simulations().values()]
-    sections = "\n".join(
-        _experiment_section(experiment) for experiment in experiments
-    )
+    chart_data: list[dict] = []
+    experiments = []
+    sections = []
+    for simulation in simulations().values():
+        experiment = run_simulation(simulation)
+        experiments.append(experiment)
+        chart_ids = (f"chart-{2 * len(sections)}", f"chart-{2 * len(sections) + 1}")
+        sections.append(
+            _experiment_section(experiment, chart_ids, chart_data)
+        )
+    sections_text = "\n".join(sections)
+    chart_json = json.dumps(chart_data, separators=(",", ":"))
     first_dates = (
         f"{_fmt_date(experiments[0].start)} to {_fmt_date(experiments[0].end)}"
     )
@@ -689,7 +820,7 @@ The 95% intervals are d-bar +/- 1.96 * sqrt(V / n), and p-values are two-sided
 normal p-values. Negative differences mean the first model has lower loss.</p>
 </section>
 
-{sections}
+{sections_text}
 
 {_findings(experiments)}
 
@@ -724,6 +855,8 @@ results.</li>
 <p>Generated by <code>python reports/build_report.py</code>. The output is
 deterministic for the fixed seed and uses no external assets.</p>
 </footer>
+<script type="application/json" id="chart-data">{chart_json}</script>
+<script>{REPORT_JS}</script>
 </main>
 </body>
 </html>
