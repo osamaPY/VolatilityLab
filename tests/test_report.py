@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import re
 
@@ -71,11 +72,38 @@ def test_build_report_writes_self_contained_dashboard(generated_report):
     assert "DM p =" in generated_report
     assert generated_report.count("<svg viewBox=") >= 6
     assert generated_report.count("<table>") >= 6
-    for marker in ("<script", "<link", " src=", " href="):
+    for marker in ("<link", " src=", " href="):
         assert marker not in generated_report
+    assert generated_report.count("<script") == 2
+    assert 'id="chart-data"' in generated_report
     assert re.search(
         r"\b(?:nan|inf|infinity)\b", generated_report, re.IGNORECASE
     ) is None
+
+
+def test_report_embeds_chart_data_for_each_svg(generated_report):
+    match = re.search(
+        r'<script type="application/json" id="chart-data">(.*?)</script>',
+        generated_report,
+        re.DOTALL,
+    )
+    assert match is not None
+    charts = json.loads(match.group(1))
+    assert len(charts) == 6
+    for chart in charts:
+        assert f'id="{chart["id"]}"' in generated_report
+        assert len(chart["names"]) == len(chart["values"]) == len(chart["colors"])
+        assert chart["days"]
+        assert all(len(values) == len(chart["days"]) for values in chart["values"])
+        assert chart["spanDays"] >= 1
+        assert chart["plotWidth"] > 0
+        assert chart["plotHeight"] > 0
+        for values in chart["values"]:
+            assert all(value for value in values)
+    forecast = charts[0]
+    assert all(value.endswith("%") for value in forecast["values"][0])
+    cumulative = charts[1]
+    assert all(value[0] in "+-" for value in cumulative["values"][0])
 
 
 def test_committed_dashboard_is_present_and_self_contained():
@@ -87,8 +115,9 @@ def test_committed_dashboard_is_present_and_self_contained():
         "Limitations",
     ):
         assert heading in committed
-    for marker in ("<script", "<link", " src=", " href="):
+    for marker in ("<link", " src=", " href="):
         assert marker not in committed
+    assert 'id="chart-data"' in committed
     assert re.search(
         r"\b(?:nan|inf|infinity)\b", committed, re.IGNORECASE
     ) is None
